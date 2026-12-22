@@ -171,6 +171,15 @@ class Freezer:
         ctype = (hdr.get("Content-Type") or "").lower()
         is_html = "text/html" in ctype
         rel = self.rel_for(path, is_html)
+        if not is_html and "xml" in ctype and path.endswith("/") and path != "/":
+            # a feed at a directory-style URL (/feed/ = RSS): saved as the file "feed" it answered 404 at /feed/ (static assets
+            # only look for feed/index.html) and 200 without a content type at /feed (404 audit 22. 12. 2026). Saved as
+            # /feed.xml instead; /feed/ and /feed 301 there (_redirects, kept first by write_redirects).
+            fpath = path.rstrip("/") + ".xml"
+            rel = fpath.lstrip("/")
+            with self.lock:
+                self.redirects[path] = (301, fpath)
+                self.redirects[path.rstrip("/")] = (301, fpath)
         dest = self.out / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)
@@ -267,6 +276,13 @@ class Freezer:
                 if tgt.rstrip("/") == p.rstrip("/") or len(p) + len(tgt) > 1000 or not p.isascii():
                     continue   # trailing-slash normalisation is handled by html_handling
                 lines.append(f"{p} {tgt} {301 if st in (301, 308) else 302}")
+        # only 2 000 static rules fit: rules that cannot fall back to a meta-refresh page (paths without a trailing slash,
+        # targets that are files such as /sitemap_index.xml or /feed.xml) go first, page -> page rules after them
+        # (404 audit 22. 12. 2026: /sitemap.xml and /feed/ sorted past the cap on sites with 5 000+ redirects)
+        def _prio(line):
+            p, tgt = line.split(" ")[:2]
+            return (p.endswith("/") and not re.search(r"\.[a-z0-9]{2,5}$", tgt.split("?")[0], re.I), p)
+        lines.sort(key=_prio)
         (self.out / "_redirects").write_text("\n".join(lines[:2000]) + "\n", encoding="utf-8")
         self.stubs = self.write_redirect_pages(set(l.split(" ", 1)[0] for l in lines[:2000]))
         return len(lines)
