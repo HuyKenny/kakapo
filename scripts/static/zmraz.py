@@ -275,6 +275,9 @@ class Freezer:
                     tgt = pu.path + (("?" + pu.query) if pu.query else "")
                 if tgt.rstrip("/") == p.rstrip("/") or len(p) + len(tgt) > 1000 or not p.isascii():
                     continue   # trailing-slash normalisation is handled by html_handling
+                if "*" in p or re.search(r":[A-Za-z]", p):
+                    continue   # wrangler reads * / :name as a dynamic rule, and every rule after the first dynamic one counts
+                               # as dynamic too (cap 100): /stranky/5:pojisteni.html failed the kouzelnydeda deploy 22. 12. 2026
                 lines.append(f"{p} {tgt} {301 if st in (301, 308) else 302}")
         # only 2 000 static rules fit: rules that cannot fall back to a meta-refresh page (paths without a trailing slash,
         # targets that are files such as /sitemap_index.xml or /feed.xml) go first, page -> page rules after them
